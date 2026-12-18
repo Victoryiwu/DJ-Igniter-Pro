@@ -168,7 +168,6 @@ private:
                 [this, index](const juce::FileChooser& chooser)
                 {
                     const auto file = chooser.getResult();
-                    fileChoosers[index].reset();
                     if (file == juce::File{})
                         return;
 
