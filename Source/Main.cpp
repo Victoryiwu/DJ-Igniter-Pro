@@ -43,6 +43,33 @@ private:
                 play[i].onClick = [this, i] { if (sources[i]) transports[i].start(); };
                 addAndMakeVisible(play[i]);
 
+                for (int cue = 0; cue < 3; ++cue)
+                {
+                    hotCues[i][cue].setButtonText("CUE " + juce::String(cue + 1));
+                    hotCues[i][cue].onClick = [this, i, cue]
+                    {
+                        if (cueTimes[i][cue] >= 0.0)
+                            transports[i].setPosition(cueTimes[i][cue]);
+                        else
+                            cueTimes[i][cue] = transports[i].getCurrentPosition();
+                    };
+                    addAndMakeVisible(hotCues[i][cue]);
+                }
+
+                loop[i].setButtonText("4s LOOP");
+                loop[i].setClickingTogglesState(true);
+                loop[i].onClick = [this, i]
+                {
+                    if (loop[i].getToggleState())
+                    {
+                        loopStart[i] = transports[i].getCurrentPosition();
+                        loopEnd[i] = juce::jmin(transports[i].getLengthInSeconds(), loopStart[i] + 4.0);
+                        if (loopEnd[i] - loopStart[i] < 0.25)
+                            loop[i].setToggleState(false, juce::dontSendNotification);
+                    }
+                };
+                addAndMakeVisible(loop[i]);
+
                 stop[i].setButtonText("STOP");
                 stop[i].onClick = [this, i] { transports[i].stop(); };
                 addAndMakeVisible(stop[i]);
@@ -151,7 +178,13 @@ private:
             for (int i = 0; i < 4; ++i)
             {
                 const double length = transports[i].getLengthInSeconds();
-                const double positionSeconds = transports[i].getCurrentPosition();
+                double positionSeconds = transports[i].getCurrentPosition();
+                if (loop[i].getToggleState() && loopEnd[i] > loopStart[i]
+                    && positionSeconds >= loopEnd[i])
+                {
+                    transports[i].setPosition(loopStart[i]);
+                    positionSeconds = loopStart[i];
+                }
                 if (!position[i].isMouseButtonDown())
                     position[i].setValue(length > 0.0 ? positionSeconds / length : 0.0, juce::dontSendNotification);
                 timeLabel[i].setText(formatTime(positionSeconds) + " / " + formatTime(length), juce::dontSendNotification);
@@ -202,8 +235,14 @@ private:
                 trackName[i].setBounds(r.removeFromTop(28)); r.removeFromTop(8);
                 auto controls = r.removeFromTop(34);
                 load[i].setBounds(controls.removeFromLeft(112)); controls.removeFromLeft(8);
-                play[i].setBounds(controls.removeFromLeft(82)); controls.removeFromLeft(8);
-                stop[i].setBounds(controls.removeFromLeft(82)); r.removeFromTop(8);
+                play[i].setBounds(controls.removeFromLeft(66)); controls.removeFromLeft(5);
+                stop[i].setBounds(controls.removeFromLeft(66)); controls.removeFromLeft(5);
+                for (int cue = 0; cue < 3; ++cue)
+                {
+                    hotCues[i][cue].setBounds(controls.removeFromLeft(58));
+                    controls.removeFromLeft(4);
+                }
+                loop[i].setBounds(controls.removeFromLeft(76)); r.removeFromTop(5);
                 position[i].setBounds(r.removeFromTop(20));
                 timeLabel[i].setBounds(r.removeFromTop(18));
                 levelLabel[i].setBounds(r.removeFromTop(18)); level[i].setBounds(r.removeFromTop(28));
@@ -252,7 +291,14 @@ private:
         std::atomic<float> crossfade { 0.5f };
         juce::Label brand, subtitle, masterLabel, status;
         std::array<juce::Label, 4> deckTitle, trackName, levelLabel, timeLabel;
-        std::array<juce::TextButton, 4> load, play, stop;
+        std::array<juce::TextButton, 4> load, play, stop, loop;
+        std::array<std::array<juce::TextButton, 3>, 4> hotCues;
+        std::array<std::array<double, 3>, 4> cueTimes {{
+            {{ -1.0, -1.0, -1.0 }}, {{ -1.0, -1.0, -1.0 }},
+            {{ -1.0, -1.0, -1.0 }}, {{ -1.0, -1.0, -1.0 }}
+        }};
+        std::array<double, 4> loopStart {{ 0.0, 0.0, 0.0, 0.0 }};
+        std::array<double, 4> loopEnd {{ 0.0, 0.0, 0.0, 0.0 }};
         std::array<juce::Slider, 4> level, position;
         juce::Label crossfaderLabel;
         juce::Slider crossfader, master;
