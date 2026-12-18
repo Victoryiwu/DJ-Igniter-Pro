@@ -153,6 +153,15 @@ private:
                 syncButton[i].setButtonText("SYNC");
                 syncButton[i].onClick = [this, i] { syncDeck(i); };
                 addAndMakeVisible(syncButton[i]);
+                masterButton[i].setButtonText(i == 0 ? "MASTER" : "SET MASTER");
+                masterButton[i].onClick = [this, i]
+                {
+                    masterDeck = i;
+                    updateMasterButtons();
+                    status.setText("Deck " + juce::String(i + 1) + " is now the BPM master.",
+                                   juce::dontSendNotification);
+                };
+                addAndMakeVisible(masterButton[i]);
                 timeLabel[i].setText("00:00 / 00:00", juce::dontSendNotification);
                 timeLabel[i].setColour(juce::Label::textColourId, juce::Colours::lightgrey);
                 addAndMakeVisible(timeLabel[i]);
@@ -365,6 +374,7 @@ private:
                 beatBack[i].setBounds(analysisRow.removeFromLeft(72));
                 beatForward[i].setBounds(analysisRow.removeFromLeft(72));
                 syncButton[i].setBounds(analysisRow.removeFromLeft(58));
+                masterButton[i].setBounds(analysisRow.removeFromLeft(82));
                 position[i].setBounds(r.removeFromTop(20));
                 timeLabel[i].setBounds(r.removeFromTop(18));
                 levelLabel[i].setBounds(r.removeFromTop(16));
@@ -408,6 +418,17 @@ private:
                                     juce::dontSendNotification);
         }
 
+        void updateMasterButtons()
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                const bool selected = (i == masterDeck);
+                masterButton[i].setButtonText(selected ? "MASTER" : "SET MASTER");
+                masterButton[i].setColour(juce::TextButton::buttonColourId,
+                    selected ? juce::Colour(0xff176b62) : juce::Colour(0xff303b4d));
+            }
+        }
+
         void syncDeck(int index)
         {
             if (!sources[index] || baseBpm[index] <= 0.0 || !resamplers[index])
@@ -417,20 +438,16 @@ private:
                 return;
             }
 
-            int reference = -1;
-            if (index != 0 && sources[0] && deckBpm[0] > 0.0)
-                reference = 0;
-            else
-                for (int candidate = 0; candidate < 4; ++candidate)
-                    if (candidate != index && sources[candidate] && deckBpm[candidate] > 0.0)
-                    {
-                        reference = candidate;
-                        break;
-                    }
-
-            if (reference < 0)
+            const int reference = masterDeck;
+            if (reference == index)
             {
-                status.setText("Load another deck with a detected BPM to use SYNC.",
+                status.setText("This deck is the BPM master. Choose another deck to sync to it.",
+                               juce::dontSendNotification);
+                return;
+            }
+            if (!sources[reference] || deckBpm[reference] <= 0.0)
+            {
+                status.setText("Load a track with a detected BPM on the selected MASTER deck first.",
                                juce::dontSendNotification);
                 return;
             }
@@ -449,7 +466,7 @@ private:
                                juce::dontSendNotification);
             else
                 status.setText("Deck " + juce::String(index + 1) + " BPM synced to Deck "
-                               + juce::String(reference + 1) + ". Beat phase is not aligned yet.",
+                               + juce::String(reference + 1) + " (MASTER). Beat phase is not aligned yet.",
                                juce::dontSendNotification);
         }
 
@@ -568,7 +585,8 @@ private:
         std::array<WaveformDisplay, 4> waveform;
         std::array<juce::TextButton, 4> load, play, stop, loop;
         std::array<juce::TextButton, 4> beatBack, beatForward, bpmDown, bpmUp;
-        std::array<juce::TextButton, 4> syncButton;
+        std::array<juce::TextButton, 4> syncButton, masterButton;
+        int masterDeck = 0;
         std::array<double, 4> deckBpm {{ 0.0, 0.0, 0.0, 0.0 }};
         std::array<double, 4> baseBpm {{ 0.0, 0.0, 0.0, 0.0 }};
         std::array<std::array<juce::TextButton, 3>, 4> hotCues;
