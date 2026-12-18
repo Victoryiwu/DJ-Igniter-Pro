@@ -11,6 +11,7 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-2022
+    timeout-minutes: 45
     steps:
       - name: Check out source
         uses: actions/checkout@v4
