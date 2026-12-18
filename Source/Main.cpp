@@ -136,6 +136,18 @@ private:
                 bpmLabel[i].setColour(juce::Label::textColourId, juce::Colour(0xffffc857));
                 bpmLabel[i].setFont(juce::Font(13.0f, juce::Font::bold));
                 addAndMakeVisible(bpmLabel[i]);
+                beatBack[i].setButtonText("-4 BEATS");
+                beatBack[i].onClick = [this, i] { jumpBeats(i, -4); };
+                addAndMakeVisible(beatBack[i]);
+                beatForward[i].setButtonText("+4 BEATS");
+                beatForward[i].onClick = [this, i] { jumpBeats(i, 4); };
+                addAndMakeVisible(beatForward[i]);
+                bpmDown[i].setButtonText("BPM -");
+                bpmDown[i].onClick = [this, i] { adjustBpm(i, -1.0); };
+                addAndMakeVisible(bpmDown[i]);
+                bpmUp[i].setButtonText("BPM +");
+                bpmUp[i].onClick = [this, i] { adjustBpm(i, 1.0); };
+                addAndMakeVisible(bpmUp[i]);
                 timeLabel[i].setText("00:00 / 00:00", juce::dontSendNotification);
                 timeLabel[i].setColour(juce::Label::textColourId, juce::Colours::lightgrey);
                 addAndMakeVisible(timeLabel[i]);
@@ -337,8 +349,12 @@ private:
                 }
                 loop[i].setBounds(controls.removeFromLeft(65)); r.removeFromTop(5);
                 waveform[i].setBounds(r.removeFromTop(46)); r.removeFromTop(3);
-                auto analysisRow = r.removeFromTop(18);
-                bpmLabel[i].setBounds(analysisRow.removeFromLeft(90));
+                auto analysisRow = r.removeFromTop(22);
+                bpmLabel[i].setBounds(analysisRow.removeFromLeft(82));
+                bpmDown[i].setBounds(analysisRow.removeFromLeft(48));
+                bpmUp[i].setBounds(analysisRow.removeFromLeft(48));
+                beatBack[i].setBounds(analysisRow.removeFromLeft(72));
+                beatForward[i].setBounds(analysisRow.removeFromLeft(72));
                 position[i].setBounds(r.removeFromTop(20));
                 timeLabel[i].setBounds(r.removeFromTop(18));
                 levelLabel[i].setBounds(r.removeFromTop(16));
@@ -354,6 +370,31 @@ private:
         }
 
     private:
+        void jumpBeats(int index, int beats)
+        {
+            if (!sources[index] || deckBpm[index] < 1.0)
+            {
+                status.setText("Load a track with a detected BPM before using beat jump.", juce::dontSendNotification);
+                return;
+            }
+            const double beatDuration = 60.0 / deckBpm[index];
+            const double target = juce::jlimit(0.0, transports[index].getLengthInSeconds(),
+                transports[index].getCurrentPosition() + beats * beatDuration);
+            transports[index].setPosition(target);
+        }
+
+        void adjustBpm(int index, double amount)
+        {
+            if (deckBpm[index] < 1.0)
+            {
+                status.setText("No BPM estimate available for this deck.", juce::dontSendNotification);
+                return;
+            }
+            deckBpm[index] = juce::jlimit(60.0, 200.0, deckBpm[index] + amount);
+            bpmLabel[index].setText("BPM " + juce::String(deckBpm[index], 1) + " (manual)",
+                                    juce::dontSendNotification);
+        }
+
         void loadFile(int index)
         {
             fileChoosers[index] = std::make_unique<juce::FileChooser>(
@@ -441,6 +482,7 @@ private:
                     loop[index].setToggleState(false, juce::dontSendNotification);
                     loopStart[index] = loopEnd[index] = 0.0;
                     waveform[index].setPeaks(peaks);
+                    deckBpm[index] = estimatedBpm;
                     bpmLabel[index].setText(estimatedBpm > 0.0
                         ? "BPM ~" + juce::String(estimatedBpm, 1) : "BPM --",
                         juce::dontSendNotification);
@@ -461,7 +503,8 @@ private:
         std::atomic<float> masterGain { 0.85f };
         std::atomic<float> crossfade { 0.5f };
         juce::Label brand, subtitle, masterLabel, status;
-        std::array<juce::Label, 4> deckTitle, trackName, levelLabel, timeLabel, bpmLabel;\n        std::array<WaveformDisplay, 4> waveform;
+        std::array<juce::Label, 4> deckTitle, trackName, levelLabel, timeLabel, bpmLabel;
+        std::array<WaveformDisplay, 4> waveform;
         std::array<juce::TextButton, 4> load, play, stop, loop;
         std::array<juce::TextButton, 4> beatBack, beatForward, bpmDown, bpmUp;
         std::array<double, 4> deckBpm {{ 0.0, 0.0, 0.0, 0.0 }};
