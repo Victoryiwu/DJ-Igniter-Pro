@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include <array>
+#include <cmath>
 #include <memory>
 
 class DJIgniterProApp final : public juce::JUCEApplication
@@ -13,7 +14,7 @@ public:
     void systemRequestedQuit() override { quit(); }
 
 private:
-    class MainComponent final : public juce::AudioAppComponent
+    class MainComponent final : public juce::AudioAppComponent, private juce::Timer
     {
     public:
         MainComponent()
@@ -21,6 +22,7 @@ private:
             formats.registerBasicFormats();
             setSize(1180, 760);
             setAudioChannels(0, 2);
+            startTimerHz(10);
 
             for (int i = 0; i < 4; ++i)
             {
@@ -44,6 +46,19 @@ private:
                 stop[i].setButtonText("STOP");
                 stop[i].onClick = [this, i] { transports[i].stop(); };
                 addAndMakeVisible(stop[i]);
+
+                position[i].setRange(0.0, 1.0, 0.001);
+                position[i].setSliderStyle(juce::Slider::LinearHorizontal);
+                position[i].setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+                position[i].onValueChange = [this, i]
+                {
+                    if (position[i].isMouseButtonDown() && transports[i].getLengthInSeconds() > 0.0)
+                        transports[i].setPosition(position[i].getValue() * transports[i].getLengthInSeconds());
+                };
+                addAndMakeVisible(position[i]);
+                timeLabel[i].setText("00:00 / 00:00", juce::dontSendNotification);
+                timeLabel[i].setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+                addAndMakeVisible(timeLabel[i]);
 
                 levelLabel[i].setText("LEVEL", juce::dontSendNotification);
                 levelLabel[i].setColour(juce::Label::textColourId, juce::Colours::lightgrey);
@@ -74,13 +89,22 @@ private:
             master.setTextBoxStyle(juce::Slider::TextBoxRight, false, 55, 22);
             master.onValueChange = [this] { masterGain.store((float) master.getValue()); };
             addAndMakeVisible(master);
-            status.setText("Ready — load a local audio file to begin.", juce::dontSendNotification);
+            crossfaderLabel.setText("CROSSFADER", juce::dontSendNotification);
+            crossfaderLabel.setColour(juce::Label::textColourId, juce::Colours::white);
+            addAndMakeVisible(crossfaderLabel);
+            crossfader.setRange(0.0, 1.0, 0.001);
+            crossfader.setValue(0.5, juce::dontSendNotification);
+            crossfader.setSliderStyle(juce::Slider::LinearHorizontal);
+            crossfader.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+            addAndMakeVisible(crossfader);
+            status.setText("Ready — load local audio files to begin.", juce::dontSendNotification);
             status.setColour(juce::Label::textColourId, juce::Colour(0xffb8c2d1));
             addAndMakeVisible(status);
         }
 
         ~MainComponent() override
         {
+            stopTimer();
             shutdownAudio();
             for (auto& transport : transports) transport.setSource(nullptr);
         }
@@ -105,7 +129,10 @@ private:
                     temp.setSize(2, info.numSamples, false, false, true);
                 temp.clear(0, info.numSamples);
                 transports[i].getNextAudioBlock({ &temp, 0, info.numSamples });
-                const auto gain = gains[i].load() * masterGain.load();
+                const float x = (float) crossfader.getValue();
+                const float sideGain = i < 2 ? std::cos(x * juce::MathConstants<float>::halfPi)
+                                             : std::sin(x * juce::MathConstants<float>::halfPi);
+                const auto gain = gains[i].load() * masterGain.load() * sideGain;
                 const int channels = juce::jmin(info.buffer->getNumChannels(), temp.getNumChannels());
                 for (int ch = 0; ch < channels; ++ch)
                     info.buffer->addFrom(ch, info.startSample, temp, ch, 0, info.numSamples, gain);
@@ -115,6 +142,24 @@ private:
         void releaseResources() override
         {
             for (auto& transport : transports) transport.releaseResources();
+        }
+
+        void timerCallback() override
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                const double length = transports[i].getLengthInSeconds();
+                const double positionSeconds = transports[i].getCurrentPosition();
+                if (!position[i].isMouseButtonDown())
+                    position[i].setValue(length > 0.0 ? positionSeconds / length : 0.0, juce::dontSendNotification);
+                timeLabel[i].setText(formatTime(positionSeconds) + " / " + formatTime(length), juce::dontSendNotification);
+            }
+        }
+
+        static juce::String formatTime(double seconds)
+        {
+            const int total = juce::jmax(0, (int) seconds);
+            return juce::String(total / 60).paddedLeft('0', 2) + ":" + juce::String(total % 60).paddedLeft('0', 2);
         }
 
         void paint(juce::Graphics& g) override
@@ -139,9 +184,13 @@ private:
             auto header = a.removeFromTop(78);
             brand.setBounds(header.removeFromTop(40)); subtitle.setBounds(header);
             auto footer = a.removeFromBottom(105);
-            status.setBounds(footer.removeFromBottom(24));
-            masterLabel.setBounds(footer.removeFromTop(24).removeFromLeft(100));
-            master.setBounds(footer.removeFromTop(35).removeFromLeft(420));
+            status.setBounds(footer.removeFromBottom(22));
+            auto mixRow = footer.removeFromTop(34);
+            crossfaderLabel.setBounds(mixRow.removeFromLeft(105));
+            crossfader.setBounds(mixRow.removeFromLeft(300));
+            mixRow.removeFromLeft(24);
+            masterLabel.setBounds(mixRow.removeFromLeft(70));
+            master.setBounds(mixRow.removeFromLeft(220));
             a.removeFromTop(12);
             const int gap = 18, w = (a.getWidth() - gap) / 2, h = (a.getHeight() - gap) / 2;
             for (int i = 0; i < 4; ++i)
@@ -153,6 +202,8 @@ private:
                 load[i].setBounds(controls.removeFromLeft(112)); controls.removeFromLeft(8);
                 play[i].setBounds(controls.removeFromLeft(82)); controls.removeFromLeft(8);
                 stop[i].setBounds(controls.removeFromLeft(82)); r.removeFromTop(8);
+                position[i].setBounds(r.removeFromTop(20));
+                timeLabel[i].setBounds(r.removeFromTop(18));
                 levelLabel[i].setBounds(r.removeFromTop(18)); level[i].setBounds(r.removeFromTop(28));
             }
         }
@@ -197,10 +248,11 @@ private:
         std::array<std::atomic<float>, 4> gains;
         std::atomic<float> masterGain { 0.85f };
         juce::Label brand, subtitle, masterLabel, status;
-        std::array<juce::Label, 4> deckTitle, trackName, levelLabel;
+        std::array<juce::Label, 4> deckTitle, trackName, levelLabel, timeLabel;
         std::array<juce::TextButton, 4> load, play, stop;
-        std::array<juce::Slider, 4> level;
-        juce::Slider master;
+        std::array<juce::Slider, 4> level, position;
+        juce::Label crossfaderLabel;
+        juce::Slider crossfader, master;
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)
     };
 
