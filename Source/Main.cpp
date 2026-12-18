@@ -463,6 +463,8 @@ private:
         juce::Label brand, subtitle, masterLabel, status;
         std::array<juce::Label, 4> deckTitle, trackName, levelLabel, timeLabel, bpmLabel;\n        std::array<WaveformDisplay, 4> waveform;
         std::array<juce::TextButton, 4> load, play, stop, loop;
+        std::array<juce::TextButton, 4> beatBack, beatForward, bpmDown, bpmUp;
+        std::array<double, 4> deckBpm {{ 0.0, 0.0, 0.0, 0.0 }};
         std::array<std::array<juce::TextButton, 3>, 4> hotCues;
         std::array<std::array<double, 3>, 4> cueTimes {{
             {{ -1.0, -1.0, -1.0 }}, {{ -1.0, -1.0, -1.0 }},
