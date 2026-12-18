@@ -98,6 +98,25 @@ private:
                 level[i].onValueChange = [this, i] { gains[i].store((float) level[i].getValue()); };
                 addAndMakeVisible(level[i]);
                 gains[i].store(0.8f);
+
+                const juce::StringArray eqNames { "LOW", "MID", "HIGH" };
+                for (int band = 0; band < 3; ++band)
+                {
+                    eqLabels[i][band].setText(eqNames[band], juce::dontSendNotification);
+                    eqLabels[i][band].setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+                    eqLabels[i][band].setFont(juce::Font(11.0f, juce::Font::bold));
+                    addAndMakeVisible(eqLabels[i][band]);
+                    eq[i][band].setRange(0.0, 2.0, 0.01);
+                    eq[i][band].setValue(1.0, juce::dontSendNotification);
+                    eq[i][band].setSliderStyle(juce::Slider::LinearHorizontal);
+                    eq[i][band].setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+                    eq[i][band].onValueChange = [this, i, band]
+                    {
+                        eqGains[i][band].store((float) eq[i][band].getValue());
+                    };
+                    addAndMakeVisible(eq[i][band]);
+                    eqGains[i][band].store(1.0f);
+                }
             }
 
             brand.setText("DJ IGNITER PRO", juce::dontSendNotification);
@@ -163,8 +182,28 @@ private:
                                              : std::sin(x * juce::MathConstants<float>::halfPi);
                 const auto gain = gains[i].load() * masterGain.load() * sideGain;
                 const int channels = juce::jmin(info.buffer->getNumChannels(), temp.getNumChannels());
+                const float lowGain = eqGains[i][0].load();
+                const float midGain = eqGains[i][1].load();
+                const float highGain = eqGains[i][2].load();
                 for (int ch = 0; ch < channels; ++ch)
-                    info.buffer->addFrom(ch, info.startSample, temp, ch, 0, info.numSamples, gain);
+                {
+                    auto* input = temp.getWritePointer(ch);
+                    auto* output = info.buffer->getWritePointer(ch, info.startSample);
+                    float lowState = lowStateMemory[i][ch];
+                    float midState = midStateMemory[i][ch];
+                    for (int n = 0; n < info.numSamples; ++n)
+                    {
+                        const float sample = input[n];
+                        lowState += 0.035f * (sample - lowState);
+                        midState += 0.28f * (sample - midState);
+                        const float lowBand = lowState;
+                        const float midBand = midState - lowState;
+                        const float highBand = sample - midState;
+                        output[n] += (lowBand * lowGain + midBand * midGain + highBand * highGain) * gain;
+                    }
+                    lowStateMemory[i][ch] = lowState;
+                    midStateMemory[i][ch] = midState;
+                }
             }
         }
 
@@ -245,7 +284,15 @@ private:
                 loop[i].setBounds(controls.removeFromLeft(65)); r.removeFromTop(5);
                 position[i].setBounds(r.removeFromTop(20));
                 timeLabel[i].setBounds(r.removeFromTop(18));
-                levelLabel[i].setBounds(r.removeFromTop(18)); level[i].setBounds(r.removeFromTop(28));
+                levelLabel[i].setBounds(r.removeFromTop(16));
+                level[i].setBounds(r.removeFromTop(22));
+                auto eqRow = r.removeFromTop(30);
+                for (int band = 0; band < 3; ++band)
+                {
+                    auto cell = eqRow.removeFromLeft(eqRow.getWidth() / (3 - band));
+                    eqLabels[i][band].setBounds(cell.removeFromTop(13));
+                    eq[i][band].setBounds(cell);
+                }
             }
         }
 
@@ -290,6 +337,9 @@ private:
         std::array<std::unique_ptr<juce::AudioFormatReaderSource>, 4> sources;
         std::array<juce::AudioBuffer<float>, 4> buffers;
         std::array<std::atomic<float>, 4> gains;
+        std::array<std::array<std::atomic<float>, 3>, 4> eqGains;
+        std::array<std::array<float, 2>, 4> lowStateMemory {};
+        std::array<std::array<float, 2>, 4> midStateMemory {};
         std::atomic<float> masterGain { 0.85f };
         std::atomic<float> crossfade { 0.5f };
         juce::Label brand, subtitle, masterLabel, status;
@@ -303,6 +353,8 @@ private:
         std::array<double, 4> loopStart {{ 0.0, 0.0, 0.0, 0.0 }};
         std::array<double, 4> loopEnd {{ 0.0, 0.0, 0.0, 0.0 }};
         std::array<juce::Slider, 4> level, position;
+        std::array<std::array<juce::Slider, 3>, 4> eq;
+        std::array<std::array<juce::Label, 3>, 4> eqLabels;
         juce::Label crossfaderLabel;
         juce::Slider crossfader, master;
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)
