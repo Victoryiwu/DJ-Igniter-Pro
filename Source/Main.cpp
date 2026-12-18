@@ -227,6 +227,7 @@ private:
             status.setText("Ready — load local audio files to begin.", juce::dontSendNotification);
             status.setColour(juce::Label::textColourId, juce::Colour(0xffb8c2d1));
             addAndMakeVisible(status);
+            updateMasterButtons();
         }
 
         ~MainComponent() override
