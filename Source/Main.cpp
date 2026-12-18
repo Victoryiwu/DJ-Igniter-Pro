@@ -160,21 +160,37 @@ private:
     private:
         void loadFile(int index)
         {
-            juce::FileChooser chooser("Choose an audio file", juce::File{}, formats.getWildcardForAllFormats());
-            if (!chooser.browseForFileToOpen()) return;
-            const auto file = chooser.getResult();
-            std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
-            if (reader == nullptr) { status.setText("Could not open that audio file.", juce::dontSendNotification); return; }
-            transports[index].stop();
-            transports[index].setSource(nullptr);
-            sources[index].reset();
-            const auto rate = reader->sampleRate;
-            sources[index] = std::make_unique<juce::AudioFormatReaderSource>(reader.release(), true);
-            transports[index].setSource(sources[index].get(), 0, nullptr, rate);
-            trackName[index].setText(file.getFileName(), juce::dontSendNotification);
-            status.setText("Loaded: " + file.getFileName(), juce::dontSendNotification);
+            fileChoosers[index] = std::make_unique<juce::FileChooser>(
+                "Choose an audio file", juce::File{}, formats.getWildcardForAllFormats());
+
+            fileChoosers[index]->launchAsync(
+                juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                [this, index](const juce::FileChooser& chooser)
+                {
+                    const auto file = chooser.getResult();
+                    fileChoosers[index].reset();
+                    if (file == juce::File{})
+                        return;
+
+                    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+                    if (reader == nullptr)
+                    {
+                        status.setText("Could not open that audio file.", juce::dontSendNotification);
+                        return;
+                    }
+
+                    transports[index].stop();
+                    transports[index].setSource(nullptr);
+                    sources[index].reset();
+                    const auto rate = reader->sampleRate;
+                    sources[index] = std::make_unique<juce::AudioFormatReaderSource>(reader.release(), true);
+                    transports[index].setSource(sources[index].get(), 0, nullptr, rate);
+                    trackName[index].setText(file.getFileName(), juce::dontSendNotification);
+                    status.setText("Loaded: " + file.getFileName(), juce::dontSendNotification);
+                });
         }
 
+        std::array<std::unique_ptr<juce::FileChooser>, 4> fileChoosers;
         juce::AudioFormatManager formats;
         std::array<juce::AudioTransportSource, 4> transports;
         std::array<std::unique_ptr<juce::AudioFormatReaderSource>, 4> sources;
