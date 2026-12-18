@@ -148,6 +148,9 @@ private:
                 bpmUp[i].setButtonText("BPM +");
                 bpmUp[i].onClick = [this, i] { adjustBpm(i, 1.0); };
                 addAndMakeVisible(bpmUp[i]);
+                syncButton[i].setButtonText("SYNC");
+                syncButton[i].onClick = [this, i] { syncDeck(i); };
+                addAndMakeVisible(syncButton[i]);
                 timeLabel[i].setText("00:00 / 00:00", juce::dontSendNotification);
                 timeLabel[i].setColour(juce::Label::textColourId, juce::Colours::lightgrey);
                 addAndMakeVisible(timeLabel[i]);
@@ -357,6 +360,7 @@ private:
                 bpmUp[i].setBounds(analysisRow.removeFromLeft(48));
                 beatBack[i].setBounds(analysisRow.removeFromLeft(72));
                 beatForward[i].setBounds(analysisRow.removeFromLeft(72));
+                syncButton[i].setBounds(analysisRow.removeFromLeft(58));
                 position[i].setBounds(r.removeFromTop(20));
                 timeLabel[i].setBounds(r.removeFromTop(18));
                 levelLabel[i].setBounds(r.removeFromTop(16));
@@ -398,6 +402,51 @@ private:
                 resamplers[index]->setResamplingRatio(deckBpm[index] / baseBpm[index]);
             bpmLabel[index].setText("BPM " + juce::String(deckBpm[index], 1) + " (pitch)",
                                     juce::dontSendNotification);
+        }
+
+        void syncDeck(int index)
+        {
+            if (!sources[index] || baseBpm[index] <= 0.0 || !resamplers[index])
+            {
+                status.setText("Load a track with a usable BPM estimate on this deck first.",
+                               juce::dontSendNotification);
+                return;
+            }
+
+            int reference = -1;
+            if (index != 0 && sources[0] && deckBpm[0] > 0.0)
+                reference = 0;
+            else
+                for (int candidate = 0; candidate < 4; ++candidate)
+                    if (candidate != index && sources[candidate] && deckBpm[candidate] > 0.0)
+                    {
+                        reference = candidate;
+                        break;
+                    }
+
+            if (reference < 0)
+            {
+                status.setText("Load another deck with a detected BPM to use SYNC.",
+                               juce::dontSendNotification);
+                return;
+            }
+
+            const double targetBpm = deckBpm[reference];
+            const double minimumBpm = baseBpm[index] * 0.84;
+            const double maximumBpm = baseBpm[index] * 1.16;
+            deckBpm[index] = juce::jlimit(minimumBpm, maximumBpm, targetBpm);
+            const double ratio = deckBpm[index] / baseBpm[index];
+            resamplers[index]->setResamplingRatio(ratio);
+            bpmLabel[index].setText("BPM " + juce::String(deckBpm[index], 1) + " SYNC",
+                                    juce::dontSendNotification);
+
+            if (std::abs(deckBpm[index] - targetBpm) > 0.05)
+                status.setText("SYNC applied within the deck's +/-16% pitch range; reference BPM is outside that range.",
+                               juce::dontSendNotification);
+            else
+                status.setText("Deck " + juce::String(index + 1) + " BPM synced to Deck "
+                               + juce::String(reference + 1) + ". Beat phase is not aligned yet.",
+                               juce::dontSendNotification);
         }
 
         void loadFile(int index)
@@ -517,6 +566,7 @@ private:
         std::array<WaveformDisplay, 4> waveform;
         std::array<juce::TextButton, 4> load, play, stop, loop;
         std::array<juce::TextButton, 4> beatBack, beatForward, bpmDown, bpmUp;
+        std::array<juce::TextButton, 4> syncButton;
         std::array<double, 4> deckBpm {{ 0.0, 0.0, 0.0, 0.0 }};
         std::array<double, 4> baseBpm {{ 0.0, 0.0, 0.0, 0.0 }};
         std::array<std::array<juce::TextButton, 3>, 4> hotCues;
