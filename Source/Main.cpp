@@ -220,6 +220,8 @@ private:
             stopTimer();
             shutdownAudio();
             for (auto& transport : transports) transport.setSource(nullptr);
+            for (auto& resampler : resamplers) resampler.reset();
+            for (auto& source : sources) source.reset();
         }
 
         void prepareToPlay(int blockSize, double sampleRate) override
@@ -390,8 +392,11 @@ private:
                 status.setText("No BPM estimate available for this deck.", juce::dontSendNotification);
                 return;
             }
-            deckBpm[index] = juce::jlimit(60.0, 200.0, deckBpm[index] + amount);
-            bpmLabel[index].setText("BPM " + juce::String(deckBpm[index], 1) + " (manual)",
+            deckBpm[index] = juce::jlimit(baseBpm[index] * 0.84, baseBpm[index] * 1.16,
+                                          deckBpm[index] + amount);
+            if (resamplers[index] && baseBpm[index] > 0.0)
+                resamplers[index]->setResamplingRatio(deckBpm[index] / baseBpm[index]);
+            bpmLabel[index].setText("BPM " + juce::String(deckBpm[index], 1) + " (pitch)",
                                     juce::dontSendNotification);
         }
 
@@ -474,14 +479,18 @@ private:
 
                     transports[index].stop();
                     transports[index].setSource(nullptr);
+                    resamplers[index].reset();
                     sources[index].reset();
                     const auto rate = reader->sampleRate;
                     sources[index] = std::make_unique<juce::AudioFormatReaderSource>(reader.release(), true);
-                    transports[index].setSource(sources[index].get(), 0, nullptr, rate);
+                    resamplers[index] = std::make_unique<juce::ResamplingAudioSource>(sources[index].get(), false, 2);
+                    transports[index].setSource(resamplers[index].get(), 0, nullptr, rate);
+                    resamplers[index]->setResamplingRatio(1.0);
                     cueTimes[index].fill(-1.0);
                     loop[index].setToggleState(false, juce::dontSendNotification);
                     loopStart[index] = loopEnd[index] = 0.0;
                     waveform[index].setPeaks(peaks);
+                    baseBpm[index] = estimatedBpm;
                     deckBpm[index] = estimatedBpm;
                     bpmLabel[index].setText(estimatedBpm > 0.0
                         ? "BPM ~" + juce::String(estimatedBpm, 1) : "BPM --",
@@ -495,6 +504,7 @@ private:
         juce::AudioFormatManager formats;
         std::array<juce::AudioTransportSource, 4> transports;
         std::array<std::unique_ptr<juce::AudioFormatReaderSource>, 4> sources;
+        std::array<std::unique_ptr<juce::ResamplingAudioSource>, 4> resamplers;
         std::array<juce::AudioBuffer<float>, 4> buffers;
         std::array<std::atomic<float>, 4> gains;
         std::array<std::array<std::atomic<float>, 3>, 4> eqGains;
@@ -508,6 +518,7 @@ private:
         std::array<juce::TextButton, 4> load, play, stop, loop;
         std::array<juce::TextButton, 4> beatBack, beatForward, bpmDown, bpmUp;
         std::array<double, 4> deckBpm {{ 0.0, 0.0, 0.0, 0.0 }};
+        std::array<double, 4> baseBpm {{ 0.0, 0.0, 0.0, 0.0 }};
         std::array<std::array<juce::TextButton, 3>, 4> hotCues;
         std::array<std::array<double, 3>, 4> cueTimes {{
             {{ -1.0, -1.0, -1.0 }}, {{ -1.0, -1.0, -1.0 }},
