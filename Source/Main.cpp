@@ -234,15 +234,15 @@ private:
                 deckTitle[i].setBounds(r.removeFromTop(32)); r.removeFromTop(6);
                 trackName[i].setBounds(r.removeFromTop(28)); r.removeFromTop(8);
                 auto controls = r.removeFromTop(34);
-                load[i].setBounds(controls.removeFromLeft(112)); controls.removeFromLeft(8);
-                play[i].setBounds(controls.removeFromLeft(66)); controls.removeFromLeft(5);
-                stop[i].setBounds(controls.removeFromLeft(66)); controls.removeFromLeft(5);
+                load[i].setBounds(controls.removeFromLeft(90)); controls.removeFromLeft(5);
+                play[i].setBounds(controls.removeFromLeft(54)); controls.removeFromLeft(3);
+                stop[i].setBounds(controls.removeFromLeft(54)); controls.removeFromLeft(3);
                 for (int cue = 0; cue < 3; ++cue)
                 {
-                    hotCues[i][cue].setBounds(controls.removeFromLeft(58));
-                    controls.removeFromLeft(4);
+                    hotCues[i][cue].setBounds(controls.removeFromLeft(48));
+                    controls.removeFromLeft(2);
                 }
-                loop[i].setBounds(controls.removeFromLeft(76)); r.removeFromTop(5);
+                loop[i].setBounds(controls.removeFromLeft(65)); r.removeFromTop(5);
                 position[i].setBounds(r.removeFromTop(20));
                 timeLabel[i].setBounds(r.removeFromTop(18));
                 levelLabel[i].setBounds(r.removeFromTop(18)); level[i].setBounds(r.removeFromTop(28));
@@ -276,6 +276,9 @@ private:
                     const auto rate = reader->sampleRate;
                     sources[index] = std::make_unique<juce::AudioFormatReaderSource>(reader.release(), true);
                     transports[index].setSource(sources[index].get(), 0, nullptr, rate);
+                    cueTimes[index].fill(-1.0);
+                    loop[index].setToggleState(false, juce::dontSendNotification);
+                    loopStart[index] = loopEnd[index] = 0.0;
                     trackName[index].setText(file.getFileName(), juce::dontSendNotification);
                     status.setText("Loaded: " + file.getFileName(), juce::dontSendNotification);
                 });
