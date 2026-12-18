@@ -162,6 +162,9 @@ private:
                                    juce::dontSendNotification);
                 };
                 addAndMakeVisible(masterButton[i]);
+                pitchReset[i].setButtonText("PITCH 0");
+                pitchReset[i].onClick = [this, i] { resetPitch(i); };
+                addAndMakeVisible(pitchReset[i]);
                 timeLabel[i].setText("00:00 / 00:00", juce::dontSendNotification);
                 timeLabel[i].setColour(juce::Label::textColourId, juce::Colours::lightgrey);
                 addAndMakeVisible(timeLabel[i]);
@@ -369,13 +372,14 @@ private:
                 loop[i].setBounds(controls.removeFromLeft(65)); r.removeFromTop(5);
                 waveform[i].setBounds(r.removeFromTop(46)); r.removeFromTop(3);
                 auto analysisRow = r.removeFromTop(22);
-                bpmLabel[i].setBounds(analysisRow.removeFromLeft(82));
-                bpmDown[i].setBounds(analysisRow.removeFromLeft(48));
-                bpmUp[i].setBounds(analysisRow.removeFromLeft(48));
-                beatBack[i].setBounds(analysisRow.removeFromLeft(72));
-                beatForward[i].setBounds(analysisRow.removeFromLeft(72));
-                syncButton[i].setBounds(analysisRow.removeFromLeft(58));
-                masterButton[i].setBounds(analysisRow.removeFromLeft(82));
+                bpmLabel[i].setBounds(analysisRow.removeFromLeft(70));
+                bpmDown[i].setBounds(analysisRow.removeFromLeft(44));
+                bpmUp[i].setBounds(analysisRow.removeFromLeft(44));
+                beatBack[i].setBounds(analysisRow.removeFromLeft(64));
+                beatForward[i].setBounds(analysisRow.removeFromLeft(64));
+                syncButton[i].setBounds(analysisRow.removeFromLeft(54));
+                masterButton[i].setBounds(analysisRow.removeFromLeft(76));
+                pitchReset[i].setBounds(analysisRow.removeFromLeft(54));
                 position[i].setBounds(r.removeFromTop(20));
                 timeLabel[i].setBounds(r.removeFromTop(18));
                 levelLabel[i].setBounds(r.removeFromTop(16));
@@ -404,6 +408,33 @@ private:
             transports[index].setPosition(target);
         }
 
+        void updatePitchLabel(int index, const juce::String& suffix = {})
+        {
+            if (baseBpm[index] <= 0.0)
+            {
+                bpmLabel[index].setText("BPM --", juce::dontSendNotification);
+                return;
+            }
+            const double percent = (deckBpm[index] / baseBpm[index] - 1.0) * 100.0;
+            bpmLabel[index].setText("BPM " + juce::String(deckBpm[index], 1)
+                + " (" + juce::String(percent, 1) + "%)" + suffix, juce::dontSendNotification);
+        }
+
+        void resetPitch(int index)
+        {
+            if (baseBpm[index] <= 0.0 || !resamplers[index])
+            {
+                status.setText("Load a track with a BPM estimate before resetting pitch.",
+                               juce::dontSendNotification);
+                return;
+            }
+            deckBpm[index] = baseBpm[index];
+            resamplers[index]->setResamplingRatio(1.0);
+            updatePitchLabel(index);
+            status.setText("Deck " + juce::String(index + 1) + " pitch reset to original tempo.",
+                           juce::dontSendNotification);
+        }
+
         void adjustBpm(int index, double amount)
         {
             if (deckBpm[index] < 1.0)
@@ -415,8 +446,7 @@ private:
                                           deckBpm[index] + amount);
             if (resamplers[index] && baseBpm[index] > 0.0)
                 resamplers[index]->setResamplingRatio(deckBpm[index] / baseBpm[index]);
-            bpmLabel[index].setText("BPM " + juce::String(deckBpm[index], 1) + " (pitch)",
-                                    juce::dontSendNotification);
+            updatePitchLabel(index);
         }
 
         void updateMasterButtons()
@@ -459,8 +489,7 @@ private:
             deckBpm[index] = juce::jlimit(minimumBpm, maximumBpm, targetBpm);
             const double ratio = deckBpm[index] / baseBpm[index];
             resamplers[index]->setResamplingRatio(ratio);
-            bpmLabel[index].setText("BPM " + juce::String(deckBpm[index], 1) + " SYNC",
-                                    juce::dontSendNotification);
+            updatePitchLabel(index, " SYNC");
 
             if (std::abs(deckBpm[index] - targetBpm) > 0.05)
                 status.setText("SYNC applied within the deck's +/-16% pitch range; reference BPM is outside that range.",
@@ -586,7 +615,7 @@ private:
         std::array<WaveformDisplay, 4> waveform;
         std::array<juce::TextButton, 4> load, play, stop, loop;
         std::array<juce::TextButton, 4> beatBack, beatForward, bpmDown, bpmUp;
-        std::array<juce::TextButton, 4> syncButton, masterButton;
+        std::array<juce::TextButton, 4> syncButton, masterButton, pitchReset;
         int masterDeck = 0;
         std::array<double, 4> deckBpm {{ 0.0, 0.0, 0.0, 0.0 }};
         std::array<double, 4> baseBpm {{ 0.0, 0.0, 0.0, 0.0 }};
