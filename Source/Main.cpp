@@ -94,6 +94,8 @@ private:
             addAndMakeVisible(crossfaderLabel);
             crossfader.setRange(0.0, 1.0, 0.001);
             crossfader.setValue(0.5, juce::dontSendNotification);
+            crossfade.store(0.5f);
+            crossfader.onValueChange = [this] { crossfade.store((float) crossfader.getValue()); };
             crossfader.setSliderStyle(juce::Slider::LinearHorizontal);
             crossfader.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
             addAndMakeVisible(crossfader);
@@ -129,7 +131,7 @@ private:
                     temp.setSize(2, info.numSamples, false, false, true);
                 temp.clear(0, info.numSamples);
                 transports[i].getNextAudioBlock({ &temp, 0, info.numSamples });
-                const float x = (float) crossfader.getValue();
+                const float x = crossfade.load();
                 const float sideGain = i < 2 ? std::cos(x * juce::MathConstants<float>::halfPi)
                                              : std::sin(x * juce::MathConstants<float>::halfPi);
                 const auto gain = gains[i].load() * masterGain.load() * sideGain;
@@ -247,6 +249,7 @@ private:
         std::array<juce::AudioBuffer<float>, 4> buffers;
         std::array<std::atomic<float>, 4> gains;
         std::atomic<float> masterGain { 0.85f };
+        std::atomic<float> crossfade { 0.5f };
         juce::Label brand, subtitle, masterLabel, status;
         std::array<juce::Label, 4> deckTitle, trackName, levelLabel, timeLabel;
         std::array<juce::TextButton, 4> load, play, stop;
