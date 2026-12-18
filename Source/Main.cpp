@@ -3,6 +3,53 @@
 #include <cmath>
 #include <memory>
 
+class WaveformDisplay final : public juce::Component
+{
+public:
+    void setPeaks(const std::vector<float>& values)
+    {
+        peaks = values;
+        repaint();
+    }
+
+    void setPlayhead(float value)
+    {
+        playhead = juce::jlimit(0.0f, 1.0f, value);
+        repaint();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        auto area = getLocalBounds().toFloat();
+        g.setColour(juce::Colour(0xff0b111b));
+        g.fillRoundedRectangle(area, 5.0f);
+        if (peaks.empty())
+        {
+            g.setColour(juce::Colour(0xff536176));
+            g.drawFittedText("WAVEFORM", getLocalBounds(), juce::Justification::centred, 1);
+            return;
+        }
+
+        const float mid = area.getCentreY();
+        const float half = juce::jmax(1.0f, area.getHeight() * 0.43f);
+        const float step = area.getWidth() / (float) peaks.size();
+        g.setColour(juce::Colour(0xff36c6c8));
+        for (size_t i = 0; i < peaks.size(); ++i)
+        {
+            const float magnitude = juce::jlimit(0.025f, 1.0f, peaks[i]) * half;
+            const float x = area.getX() + (float) i * step;
+            g.drawLine(x, mid - magnitude, x, mid + magnitude, juce::jmax(1.0f, step * 0.72f));
+        }
+        const float markerX = area.getX() + playhead * area.getWidth();
+        g.setColour(juce::Colour(0xffffc857));
+        g.drawLine(markerX, area.getY(), markerX, area.getBottom(), 1.5f);
+    }
+
+private:
+    std::vector<float> peaks;
+    float playhead = 0.0f;
+};
+
 class DJIgniterProApp final : public juce::JUCEApplication
 {
 public:
@@ -83,6 +130,12 @@ private:
                         transports[i].setPosition(position[i].getValue() * transports[i].getLengthInSeconds());
                 };
                 addAndMakeVisible(position[i]);
+                waveform[i].setPeaks({});
+                addAndMakeVisible(waveform[i]);
+                bpmLabel[i].setText("BPM --", juce::dontSendNotification);
+                bpmLabel[i].setColour(juce::Label::textColourId, juce::Colour(0xffffc857));
+                bpmLabel[i].setFont(juce::Font(13.0f, juce::Font::bold));
+                addAndMakeVisible(bpmLabel[i]);
                 timeLabel[i].setText("00:00 / 00:00", juce::dontSendNotification);
                 timeLabel[i].setColour(juce::Label::textColourId, juce::Colours::lightgrey);
                 addAndMakeVisible(timeLabel[i]);
@@ -227,6 +280,7 @@ private:
                 if (!position[i].isMouseButtonDown())
                     position[i].setValue(length > 0.0 ? positionSeconds / length : 0.0, juce::dontSendNotification);
                 timeLabel[i].setText(formatTime(positionSeconds) + " / " + formatTime(length), juce::dontSendNotification);
+                waveform[i].setPlayhead(length > 0.0 ? (float) (positionSeconds / length) : 0.0f);
             }
         }
 
@@ -282,6 +336,9 @@ private:
                     controls.removeFromLeft(2);
                 }
                 loop[i].setBounds(controls.removeFromLeft(65)); r.removeFromTop(5);
+                waveform[i].setBounds(r.removeFromTop(46)); r.removeFromTop(3);
+                auto analysisRow = r.removeFromTop(18);
+                bpmLabel[i].setBounds(analysisRow.removeFromLeft(90));
                 position[i].setBounds(r.removeFromTop(20));
                 timeLabel[i].setBounds(r.removeFromTop(18));
                 levelLabel[i].setBounds(r.removeFromTop(16));
@@ -317,6 +374,63 @@ private:
                         return;
                     }
 
+                    // Analyse a short opening section for a visual overview and an estimated tempo.
+                    const int peakCount = 240;
+                    std::vector<float> peaks((size_t) peakCount, 0.0f);
+                    const int analysisSamples = (int) juce::jmin((juce::int64) (reader->sampleRate * 90.0),
+                                                                  reader->lengthInSamples);
+                    const int analysisChannels = juce::jmin(2, (int) reader->numChannels);
+                    juce::AudioBuffer<float> analysisBuffer(analysisChannels, analysisSamples);
+                    if (analysisSamples > 0 && analysisChannels > 0
+                        && reader->read(&analysisBuffer, 0, analysisSamples, 0, true, true))
+                    {
+                        const int samplesPerPeak = juce::jmax(1, analysisSamples / peakCount);
+                        for (int p = 0; p < peakCount; ++p)
+                        {
+                            const int start = p * samplesPerPeak;
+                            const int end = juce::jmin(analysisSamples, start + samplesPerPeak);
+                            float peak = 0.0f;
+                            for (int ch = 0; ch < analysisChannels; ++ch)
+                                for (int n = start; n < end; ++n)
+                                    peak = juce::jmax(peak, std::abs(analysisBuffer.getSample(ch, n)));
+                            peaks[(size_t) p] = peak;
+                        }
+                    }
+
+                    double estimatedBpm = 0.0;
+                    if (analysisSamples > 0 && reader->sampleRate > 0.0)
+                    {
+                        const int window = juce::jmax(1, (int) (reader->sampleRate * 0.01));
+                        const int frameCount = analysisSamples / window;
+                        std::vector<float> energy((size_t) frameCount, 0.0f);
+                        for (int frame = 0; frame < frameCount; ++frame)
+                        {
+                            double sum = 0.0;
+                            const int start = frame * window;
+                            for (int ch = 0; ch < analysisChannels; ++ch)
+                                for (int n = start; n < start + window; ++n)
+                                {
+                                    const float sample = analysisBuffer.getSample(ch, n);
+                                    sum += sample * sample;
+                                }
+                            energy[(size_t) frame] = (float) std::sqrt(sum / juce::jmax(1, window * analysisChannels));
+                        }
+                        std::vector<float> onset(energy.size(), 0.0f);
+                        for (size_t n = 1; n < energy.size(); ++n)
+                            onset[n] = juce::jmax(0.0f, energy[n] - energy[n - 1]);
+                        double bestScore = 0.0;
+                        int bestLag = 0;
+                        for (int lag = 33; lag <= 100 && lag < (int) onset.size(); ++lag)
+                        {
+                            double score = 0.0;
+                            for (int n = lag; n < (int) onset.size(); ++n)
+                                score += onset[(size_t) n] * onset[(size_t) (n - lag)];
+                            if (score > bestScore) { bestScore = score; bestLag = lag; }
+                        }
+                        if (bestLag > 0 && bestScore > 0.0001)
+                            estimatedBpm = 6000.0 / bestLag;
+                    }
+
                     transports[index].stop();
                     transports[index].setSource(nullptr);
                     sources[index].reset();
@@ -326,6 +440,10 @@ private:
                     cueTimes[index].fill(-1.0);
                     loop[index].setToggleState(false, juce::dontSendNotification);
                     loopStart[index] = loopEnd[index] = 0.0;
+                    waveform[index].setPeaks(peaks);
+                    bpmLabel[index].setText(estimatedBpm > 0.0
+                        ? "BPM ~" + juce::String(estimatedBpm, 1) : "BPM --",
+                        juce::dontSendNotification);
                     trackName[index].setText(file.getFileName(), juce::dontSendNotification);
                     status.setText("Loaded: " + file.getFileName(), juce::dontSendNotification);
                 });
@@ -343,7 +461,7 @@ private:
         std::atomic<float> masterGain { 0.85f };
         std::atomic<float> crossfade { 0.5f };
         juce::Label brand, subtitle, masterLabel, status;
-        std::array<juce::Label, 4> deckTitle, trackName, levelLabel, timeLabel;
+        std::array<juce::Label, 4> deckTitle, trackName, levelLabel, timeLabel, bpmLabel;\n        std::array<WaveformDisplay, 4> waveform;
         std::array<juce::TextButton, 4> load, play, stop, loop;
         std::array<std::array<juce::TextButton, 3>, 4> hotCues;
         std::array<std::array<double, 3>, 4> cueTimes {{
