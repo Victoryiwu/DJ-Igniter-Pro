@@ -1,0 +1,43 @@
+name: Build DJ Igniter Pro for Windows
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Configure CMake
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+      - name: Stage application
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path build -Filter "DJ Igniter Pro.exe" -Recurse |
+            Where-Object { $_.FullName -notmatch "CMakeFiles|_deps" } |
+            Select-Object -First 1
+          if (-not $exe) {
+            Get-ChildItem -Path build -Filter "*.exe" -Recurse | Select-Object -ExpandProperty FullName
+            throw "Could not find DJ Igniter Pro.exe after the build."
+          }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item $exe.FullName "dist\DJ Igniter Pro.exe"
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Create Windows installer
+        run: iscc /DAppVersion=0.1.0 installer.iss
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DJ-Igniter-Pro-Windows-Installer
+          path: installer-output/DJ-Igniter-Pro-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
