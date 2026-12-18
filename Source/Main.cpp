@@ -68,6 +68,8 @@ private:
         {
             formats.registerBasicFormats();
             setSize(1180, 760);
+            for (int i = 0; i < 4; ++i)
+                resamplers[i] = std::make_unique<juce::ResamplingAudioSource>(&transports[i], false, 2);
             setAudioChannels(0, 2);
             startTimerHz(10);
 
@@ -233,6 +235,7 @@ private:
             {
                 buffers[i].setSize(2, blockSize);
                 transports[i].prepareToPlay(blockSize, sampleRate);
+                resamplers[i]->prepareToPlay(blockSize, sampleRate);
             }
         }
 
@@ -246,7 +249,7 @@ private:
                 if (temp.getNumSamples() < info.numSamples)
                     temp.setSize(2, info.numSamples, false, false, true);
                 temp.clear(0, info.numSamples);
-                transports[i].getNextAudioBlock({ &temp, 0, info.numSamples });
+                resamplers[i]->getNextAudioBlock({ &temp, 0, info.numSamples });
                 const float x = crossfade.load();
                 const float sideGain = i < 2 ? std::cos(x * juce::MathConstants<float>::halfPi)
                                              : std::sin(x * juce::MathConstants<float>::halfPi);
@@ -279,6 +282,7 @@ private:
 
         void releaseResources() override
         {
+            for (auto& resampler : resamplers) if (resampler) resampler->releaseResources();
             for (auto& transport : transports) transport.releaseResources();
         }
 
@@ -528,12 +532,10 @@ private:
 
                     transports[index].stop();
                     transports[index].setSource(nullptr);
-                    resamplers[index].reset();
                     sources[index].reset();
                     const auto rate = reader->sampleRate;
                     sources[index] = std::make_unique<juce::AudioFormatReaderSource>(reader.release(), true);
-                    resamplers[index] = std::make_unique<juce::ResamplingAudioSource>(sources[index].get(), false, 2);
-                    transports[index].setSource(resamplers[index].get(), 0, nullptr, rate);
+                    transports[index].setSource(sources[index].get(), 0, nullptr, rate);
                     resamplers[index]->setResamplingRatio(1.0);
                     cueTimes[index].fill(-1.0);
                     loop[index].setToggleState(false, juce::dontSendNotification);
